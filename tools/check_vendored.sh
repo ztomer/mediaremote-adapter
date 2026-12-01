@@ -21,7 +21,7 @@ fail=0
 
 section "mediaremote-adapter: vendored core"
 
-work="$(mktemp -d -t mra-vendored)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/mra-vendored.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 (cd "$VENDOR" && find . -type f | sed 's|^\./||' | grep -Ev "$FORK_FILES" | sort) >"$work/files"
 mkdir "$work/tree"

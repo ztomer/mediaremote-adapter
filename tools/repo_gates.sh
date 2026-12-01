@@ -108,7 +108,7 @@ if [ "${MRA_SKIP_TSAN:-0}" = "1" ]; then
     err "MRA_SKIP_TSAN=1: the race check did not run"
     fail=1
 else
-    tsan_log="$(mktemp -t mra-tsan)"
+    tsan_log="$(mktemp "${TMPDIR:-/tmp}/mra-tsan.XXXXXX")"
     if (cd "$ROOT" && swift test --sanitize=thread --scratch-path "$ROOT/.build/tsan") >"$tsan_log" 2>&1 \
         && ! grep -aq 'WARNING: ThreadSanitizer' "$tsan_log"; then
         ok "swift test --sanitize=thread: no races"

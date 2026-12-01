@@ -24,7 +24,7 @@ GOH="${GOH_DIR:-${GOH:-$HOME/Projects/gates_of_heck}}"
 
 OUT="$ROOT/Tests/MediaRemoteAdapterTests/Fixtures"
 RUN_PL="$ROOT/Sources/MediaRemoteAdapter/Resources/run.pl"
-WORK="$(mktemp -d -t mra-record)"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/mra-record.XXXXXX")"
 listener=""
 player=""
 cleanup() {
