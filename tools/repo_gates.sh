@@ -88,7 +88,7 @@ for obj in "${core_objs[@]}"; do
         | while read -r sect hex; do echo "$sect $((hex))"; done)
     want="${allowed_inits[$(basename "$obj")]:-0}"
     if [ "$count" -gt "$want" ]; then
-        err "$(basename "$obj"): $count load-time initializer(s), $want allowed (it would run inside every host app)"
+        err "$(basename "$obj"): load-time initializers: $count found, $want allowed (each would run inside every host app)"
         init_fail=1
     fi
 done
