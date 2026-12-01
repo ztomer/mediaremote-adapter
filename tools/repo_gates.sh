@@ -103,13 +103,20 @@ fi
 #    reader's queue and its command queue; a plain test run passes over a data race that only TSan
 #    sees (eventCount was read on main while the reader wrote it under the lock: 2026-10-24).
 #    Its own scratch path, so the instrumented build never replaces the one checked above.
+#    Through `goh step` (CIP.MEDIAREMOTEADAPTER): it is the gate's costliest step after the build
+#    (17.7 s of 46 s, 2026-11-30), and a bare run was absent from the push gate's step timings
+#    (GOH_TIMINGS) and had no ceiling, so a hung TSan test hung the push. Its build takes this
+#    gate's worker share (`goh_workers`, GOH.POOLSHARE), not every core.
 section "mediaremote-adapter: ThreadSanitizer"
 if [ "${MRA_SKIP_TSAN:-0}" = "1" ]; then
     err "MRA_SKIP_TSAN=1: the race check did not run"
     fail=1
 else
     tsan_log="$(mktemp "${TMPDIR:-/tmp}/mra-tsan.XXXXXX")"
-    if (cd "$ROOT" && swift test --sanitize=thread --scratch-path "$ROOT/.build/tsan") >"$tsan_log" 2>&1 \
+    . "$GOH/lib/worker_share.sh"
+    tsan_jobs="$(goh_workers)"
+    if (cd "$ROOT" && "$GOH/bin/goh" step --timeout 900 --label "swift test --sanitize=thread" \
+            -- swift test --sanitize=thread --jobs "$tsan_jobs" --scratch-path "$ROOT/.build/tsan") >"$tsan_log" 2>&1 \
         && ! grep -aq 'WARNING: ThreadSanitizer' "$tsan_log"; then
         ok "swift test --sanitize=thread: no races"
     else
