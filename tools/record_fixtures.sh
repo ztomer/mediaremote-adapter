@@ -99,7 +99,8 @@ record() { # <raw-out> <command...>
 
 info "session 1: the fixture player as an app bundle (stream, then get)"
 bundled_with_get() {
-    open -W -n "$APP" &
+    # launchd's login environment, never this shell's: a bare `open` hands the app ours (GOH.CLEANOPEN).
+    "$GOH/bin/goh" launch-app --new --wait "$APP" &
     local opener=$!
     sleep 2
     run_core get --micros >"$WORK/get.raw" 2>"$WORK/get.err" || true
