@@ -54,5 +54,15 @@ GOH_LOCALE_PREFIX_MIN_FILES=8           # read 9
 # turned that test red (goh red-run, BACKLOG 4.11; owner OW.8, 2026-10-31).
 GOH_RED_RUN=1
 
+# How `goh ship` releases this repo (MRA.RELEASEKIT, 2026-12-02). goh refused it ("tags releases but
+# declares no GOH_SHIP_RELEASE"), so v0.1.0 was a hand tag + push. tools/ship_release.sh writes ship's
+# version to VERSION (the one version source) in a `chore: version X` commit, then runs goh's
+# tools/release-kit/release.sh with --branch main (releases are tags on main, ROADMAP Rulings):
+# gate of record (tools/gate.sh --full), tag, push, GitHub release on origin. `--dry-run` plans it
+# all and publishes nothing. No CHANGELOG.md, so no GOH_SHIP_CHANGELOG and the kit passes
+# --no-changelog-check. Nothing is installed: consumers (ZoneWM) pin the tag through SwiftPM.
+# Pinned by tools/test_ship_release.sh, which the --full gate runs.
+GOH_SHIP_RELEASE='tools/ship_release.sh {version}'
+
 # Roadmap file the goh roadmap gate checks (GOH.ROADMAPREQ).
 GOH_ROADMAP=ROADMAP.md

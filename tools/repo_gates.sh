@@ -10,6 +10,7 @@
 #   3. The core carries no load-time initializer beyond an allowlist (vendored patch 0002): it is
 #      linked into host apps, where a constructor runs inside the host at dyld time.
 #   4. The vendored tree is upstream plus the listed patches (tools/check_vendored.sh).
+#   5. The release kit holds its contract (tools/test_ship_release.sh).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GOH="${GOH_DIR:-${GOH:-$HOME/Projects/gates_of_heck}}"
@@ -99,7 +100,10 @@ fi
 
 "$HERE/check_vendored.sh" "$ROOT" || fail=1
 
-# 5. The tests under ThreadSanitizer. MediaController moves state between the main queue, its pipe
+# The release kit goh ship drives (tools/ship_release.sh, MRA.RELEASEKIT): bump, plan, restore.
+"$HERE/test_ship_release.sh" || fail=1
+
+# 6. The tests under ThreadSanitizer. MediaController moves state between the main queue, its pipe
 #    reader's queue and its command queue; a plain test run passes over a data race that only TSan
 #    sees (eventCount was read on main while the reader wrote it under the lock: 2026-10-24).
 #    Its own scratch path, so the instrumented build never replaces the one checked above.
