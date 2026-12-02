@@ -49,6 +49,8 @@ GOH_INSTALLED_VERSION_MIN_FILES=3       # read 4 (2026-11-15, GOH.FLOORREQ)
 GOH_MKTEMP_PORTABLE_MIN_FILES=8         # read 9 (2026-11-15, GOH.FLOORREQ)
 GOH_PLURAL_HEDGE_MIN_FILES=24           # read 27 (2026-11-15, GOH.FLOORREQ)
 GOH_LOCALE_PREFIX_MIN_FILES=8           # read 9
+GOH_RELEASE_QUIET_MIN_FILES=1           # read 2 (2026-12-02, MRA.RELEASEKIT: the kit and its test)
+GOH_UNREAPED_SPAWN_MIN_FILES=1          # read 1 (2026-12-02, MRA.RELEASEKIT: tools/test_ship_release.sh)
 
 # A commit that ADDS a test names, in a `Red-run:` trailer, the mutation that
 # turned that test red (goh red-run, BACKLOG 4.11; owner OW.8, 2026-10-31).
