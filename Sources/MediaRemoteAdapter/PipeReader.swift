@@ -26,3 +26,28 @@ enum PipeReader {
         }
     }
 }
+
+/// A child's two ends, its exit and its stdout's EOF, counted down: the later of the two posts
+/// `then` to the main queue. Every delivery the child caused was posted to main before its end
+/// arrived here (the reader posts before it reaches EOF, the exit path before it arrives), and
+/// main is FIFO, so `then` runs after all of them: a block run there sees a second delivery
+/// without waiting a guessed window.
+final class ChildSettle: @unchecked Sendable {
+    private let lock = NSLock()
+    private var remaining = 2
+    private let then: @Sendable () -> Void
+
+    init(then: @escaping @Sendable () -> Void) {
+        self.then = then
+    }
+
+    func arrive() {
+        let settled = lock.withLock {
+            remaining -= 1
+            return remaining == 0
+        }
+        if settled {
+            DispatchQueue.main.async(execute: then)
+        }
+    }
+}

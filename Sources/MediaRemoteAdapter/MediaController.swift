@@ -48,6 +48,16 @@ public class MediaController: @unchecked Sendable {
     public var onTrackInfoReceived: ((TrackInfo?) -> Void)?
     public var onListenerTerminated: (() -> Void)?
     public var onDecodingError: ((Error, Data) -> Void)?
+    /// Test seam: runs on main once a `get` or listener child has both exited and reached EOF on
+    /// its stdout, after everything that child delivered (`ChildSettle`). Tests end a "delivered
+    /// exactly once" or "never reported" check here rather than after a guessed window. Read on
+    /// main when it fires, so it may be set after the child is spawned.
+    var onChildSettled: (() -> Void)?
+
+    /// The settle counter for a child spawned now: its last end calls `onChildSettled`.
+    private func childSettle() -> ChildSettle {
+        ChildSettle { [weak self] in self?.onChildSettled?() }
+    }
 
     public init() {
         scriptPathOverride = nil
@@ -164,65 +174,32 @@ public class MediaController: @unchecked Sendable {
         let getProcess = Process()
         getProcess.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
 
-        // Locked state machine: the readability handler is @Sendable and fires on a private
-        // queue; exactly-one-callback is enforced here rather than by closure-var discipline.
-        final class LineState: @unchecked Sendable {
-            let lock = NSLock()
-            var buffer = Data()
-            var searchStart = 0
-            var callbackExecuted = false
-        }
-        let lineState = LineState()
+        let firstLine = FirstLine()
 
         getProcess.arguments = [scriptPath, libraryPath] + CoreCLI.get
 
         getProcess.standardInput = FileHandle.nullDevice
         let outputPipe = Pipe()
         getProcess.standardOutput = outputPipe
+        let settle = childSettle()
+        getProcess.terminationHandler = { _ in settle.arrive() }
 
-        // `lineState` is captured STRONGLY by both closures: it is a local, so a weak capture let
+        // `firstLine` is captured STRONGLY by both closures: it is a local, so a weak capture let
         // it die the moment this function returned — the handler then returned without draining
         // the pipe (a 100% CPU spin per call) and the exit handler read "already delivered", so
         // the completion never ran at all. The "no line ever came" fallback runs at EOF, not at
         // process exit: exit can be observed before the last read, which delivered nil and then
-        // the real line.
-        PipeReader.attach(outputPipe.fileHandleForReading, onEOF: { [lineState] in
-            lineState.lock.lock()
-            let executed = lineState.callbackExecuted
-            lineState.callbackExecuted = true
-            lineState.lock.unlock()
-            if !executed {
+        // the real line. Each delivery goes to the main queue.
+        PipeReader.attach(outputPipe.fileHandleForReading, onEOF: { [firstLine] in
+            if firstLine.claimAtEOF() {
                 DispatchQueue.main.async { onReceive(nil) }
             }
-        }, onData: { [lineState] incomingData in
-
-            // Deliver exactly one result on the main queue; guarded by the state machine's lock.
-            func deliver(_ trackInfo: TrackInfo?) {
-                DispatchQueue.main.async { onReceive(trackInfo) }
-            }
-
-            // First NON-EMPTY line wins; a blank line is skipped rather than consuming the one
-            // delivery.
-            var lineData: Data?
-            lineState.lock.lock()
-            lineState.buffer.append(incomingData)
-            while !lineState.callbackExecuted,
-                  let newlineData = "\n".data(using: .utf8),
-                  let range = lineState.buffer.firstRange(of: newlineData, in: lineState.searchStart..<lineState.buffer.count) {
-                let line = lineState.buffer.subdata(in: 0..<range.lowerBound)
-                lineState.buffer.removeSubrange(0..<range.upperBound)
-                lineState.searchStart = 0
-                if !line.isEmpty {
-                    lineData = line
-                    lineState.callbackExecuted = true
-                }
-            }
-            lineState.searchStart = lineState.buffer.count
-            lineState.lock.unlock()
-
-            guard let lineData else { return }
+            settle.arrive()
+        }, onData: { [firstLine] incomingData in
+            guard let lineData = firstLine.take(incomingData) else { return }
             // `get` prints the payload itself (no envelope), or `null` for "no player".
-            deliver((try? CoreCLI.decodeGet(lineData))?.namingApplication(with: applicationName))
+            let trackInfo = (try? CoreCLI.decodeGet(lineData))?.namingApplication(with: applicationName)
+            DispatchQueue.main.async { onReceive(trackInfo) }
         })
 
         do {
@@ -331,10 +308,11 @@ extension MediaController {
 
         let outputPipe = Pipe()
         process.standardOutput = outputPipe
+        let settle = childSettle()
 
-        PipeReader.attach(outputPipe.fileHandleForReading) { [weak self] incomingData in
-            self?.ingest(incomingData)
-        }
+        PipeReader.attach(outputPipe.fileHandleForReading, onEOF: { settle.arrive() }, onData: { [weak self] data in
+            self?.ingest(data)
+        })
 
         // Only the CURRENT listener's exit clears the slot: after a restart the old child's exit
         // arrives late and must not nil out its replacement.
@@ -349,6 +327,7 @@ extension MediaController {
                 if report {
                     self.onListenerTerminated?()
                 }
+                settle.arrive()
             }
         }
 

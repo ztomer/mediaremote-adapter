@@ -34,20 +34,28 @@ final class PipeReaderTests: XCTestCase {
         let controller = MediaController()
         let delivered = expectation(description: "getTrackInfo completion")
         delivered.assertForOverFulfill = true
+        // The child has exited and hit EOF, and its deliveries have run: a leaked reader is
+        // spinning from here on.
+        let settled = expectation(description: "the get child settled")
+        controller.onChildSettled = { settled.fulfill() }
         controller.getTrackInfo { _ in delivered.fulfill() }
-        wait(for: [delivered], timeout: 10)
+        wait(for: [delivered, settled], timeout: 10, enforceOrder: true)
 
-        // Let any leaked reader show itself, then measure what this process burns while idle.
-        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        // Measure what this process burns while idle.
         let before = Self.cpuSeconds()
-        RunLoop.current.run(until: Date().addingTimeInterval(1.0))
+        RunLoop.current.run(until: Date().addingTimeInterval(Self.idleWindowSeconds))
         let burned = Self.cpuSeconds() - before
-        XCTAssertLessThan(burned, Self.idleCPUBudgetSeconds,
-                          "process burned \(burned)s of CPU in 1s idle — a pipe reader is spinning")
+        XCTAssertLessThan(burned, Self.idleWindowSeconds * Self.idleCPUBudgetShare,
+                          "burned \(burned)s of CPU in \(Self.idleWindowSeconds)s idle: a pipe reader is spinning")
     }
 
-    /// A spinning reader burns ~1s per wall second; an idle test process burns milliseconds.
-    private static let idleCPUBudgetSeconds = 0.25
+    /// The one window this suite still waits: a spin shows only as CPU burned over time. Measured
+    /// 2026-12-02 (MRA.TESTWINDOWS) over a 1.0 s window: idle 0.18-0.28 ms in six runs, a planted
+    /// spin (PipeReader left attached at EOF) 1.007 s. The verdict is a SHARE of the window, so a
+    /// quarter-second window keeps that thousand-fold margin and the old 1-in-4 budget.
+    private static let idleWindowSeconds = 0.25
+    /// A spinning reader burns ~all of the window; an idle test process a thousandth of it.
+    private static let idleCPUBudgetShare = 0.25
 
     private static func cpuSeconds() -> Double {
         var usage = rusage()

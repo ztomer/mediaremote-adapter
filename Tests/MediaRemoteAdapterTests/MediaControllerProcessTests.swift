@@ -12,6 +12,18 @@ final class MediaControllerProcessTests: XCTestCase {
         init(_ value: Value) { self.value = value }
     }
 
+    /// Spins main until the child the controller spawned has exited and hit EOF, and everything it
+    /// delivered has run (`MediaController.onChildSettled`): the deterministic end of a "delivered
+    /// exactly once" or "never reported" check, where a second delivery would already show.
+    private static func waitUntilSettled(_ fixture: FixtureProcess, _ controller: MediaController,
+                                         file: StaticString = #filePath, line: UInt = #line) {
+        let settled = Box(false)
+        controller.onChildSettled = { settled.value = true }
+        fixture.waitUntil("the child exited, hit EOF and its deliveries ran", file: file, line: line) {
+            settled.value
+        }
+    }
+
     // MARK: - getTrackInfo
 
     private struct Fetched {
@@ -30,9 +42,7 @@ final class MediaControllerProcessTests: XCTestCase {
             calls.value += 1
             result.value = info
         }
-        fixture.waitUntil("getTrackInfo completion") { calls.value > 0 }
-        // Anything delivered twice would show up now.
-        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        Self.waitUntilSettled(fixture, controller)
         return Fetched(info: result.value, calls: calls.value, fixture: fixture)
     }
 
@@ -72,8 +82,7 @@ final class MediaControllerProcessTests: XCTestCase {
         let controller = fixture.controller()
         let calls = Box(0)
         controller.getTrackInfo { _ in calls.value += 1 }
-        fixture.waitUntil("EOF fallback") { calls.value > 0 }
-        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        Self.waitUntilSettled(fixture, controller)
         XCTAssertEqual(calls.value, 1)
     }
 
@@ -83,8 +92,7 @@ final class MediaControllerProcessTests: XCTestCase {
                                          libraryPath: fixture.logPath)
         let calls = Box(0)
         controller.getTrackInfo { _ in calls.value += 1 }
-        fixture.waitUntil("completion for a script that fails to run") { calls.value > 0 }
-        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        Self.waitUntilSettled(fixture, controller)
         XCTAssertEqual(calls.value, 1)
     }
 
@@ -127,9 +135,12 @@ final class MediaControllerProcessTests: XCTestCase {
         // A position that is no position sends nothing.
         controller.setTime(seconds: .nan)
         controller.setTime(seconds: .infinity)
-        fixture.waitUntil("all \(table.count) commands run") { fixture.logLines.count >= table.count }
-        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
-        XCTAssertEqual(fixture.logLines, table.map { "argv " + $0.0 }, "commands run in order, one child each")
+        // The end marker: commands run one at a time in call order, so once this one has run,
+        // anything the two above sent has already been logged before it.
+        controller.play()
+        fixture.waitUntil("all \(table.count) commands and the marker run") { fixture.logLines.count > table.count }
+        XCTAssertEqual(fixture.logLines, table.map { "argv " + $0.0 } + ["argv send 0"],
+                       "commands run in order, one child each")
     }
 
     // MARK: - the listener
@@ -169,9 +180,8 @@ final class MediaControllerProcessTests: XCTestCase {
         let (fixture, controller) = try startListener(lines: [WireFixtures.playing], hold: false, record: record)
         let terminated = Box(0)
         controller.onListenerTerminated = { terminated.value += 1 }
-        fixture.waitUntil("termination callback") { terminated.value > 0 }
+        Self.waitUntilSettled(fixture, controller)
         XCTAssertEqual(record.value, ["Fixture Tone"])
-        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         XCTAssertEqual(terminated.value, 1)
 
         controller.startListening() // the slot is free again after termination
@@ -184,8 +194,8 @@ final class MediaControllerProcessTests: XCTestCase {
         let (fixture, controller) = try startListener(lines: [], hold: false, record: record)
         let terminated = Box(0)
         controller.onListenerTerminated = { terminated.value += 1 }
-        fixture.waitUntil("the child ran") { fixture.logLines.contains(Self.streamArgv) }
-        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        Self.waitUntilSettled(fixture, controller)
+        XCTAssertEqual(fixture.logLines, [Self.streamArgv], "the child ran")
         XCTAssertEqual(terminated.value, 0, "a listener that never produced an event is a startup failure, not a death")
     }
 
