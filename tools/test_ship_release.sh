@@ -71,6 +71,8 @@ check "dry run commits nothing" "$([ "$(git -C "$R" rev-parse HEAD)" = "$START" 
 check "dry run leaves VERSION alone" "$([ "$(cat "$R/VERSION")" = 0.1.0 ]; echo $?)" "VERSION $(cat "$R/VERSION")"
 check "dry run plans the bump" "$(grep -q 'would write VERSION 0.1.0 -> 0.2.0' <<<"$OUT"; echo $?)" "$OUT"
 check "dry run passes --dry-run to goh's kit" "$(logged --dry-run; echo $?)" "$(cat "$LOG")"
+check "dry run never says released" "$(grep -q 'v0.2.0 released' <<<"$OUT"; [ $? = 1 ]; echo $?)" "$OUT"
+check "dry run says planned" "$(grep -q 'v0.2.0 planned' <<<"$OUT"; echo $?)" "$OUT"
 check "dry run tags nothing" "$(git -C "$R" rev-parse -q --verify refs/tags/v0.2.0 >/dev/null; [ $? = 1 ]; echo $?)" "v0.2.0 exists"
 
 # 2. A release: VERSION is bumped in a `chore: version X` commit, then goh's kit tags main.
@@ -83,6 +85,7 @@ check "bump commit is one on top" "$([ "$(git -C "$R" rev-parse HEAD^)" = "$STAR
 check "goh's kit gets --version" "$(logged 0.2.0 && grep -qxF -- --version "$LOG"; echo $?)" "$(cat "$LOG")"
 check "goh's kit tags main" "$(grep -A1 -xF -- --branch "$LOG" | grep -qxF main; echo $?)" "$(cat "$LOG")"
 check "goh's kit runs the full gate" "$(grep -A1 -xF -- --gate "$LOG" | grep -qxF 'tools/gate.sh --full'; echo $?)" "$(cat "$LOG")"
+check "a release says released" "$(grep -q 'v0.2.0 released' <<<"$OUT"; echo $?)" "$OUT"
 check "a release passes no --dry-run" "$(logged --dry-run; [ $? = 1 ]; echo $?)" "$(cat "$LOG")"
 
 # 3. A tree that already declares ship's version is not bumped again.

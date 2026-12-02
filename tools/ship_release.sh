@@ -91,4 +91,8 @@ if [ "$rc" -ne 0 ]; then
     restore
     die "goh's release kit failed (exit $rc); v$V is not released"
 fi
-ok "v$V released"
+if [ "$DRY_RUN" = 1 ]; then
+    ok "v$V planned (dry run: nothing committed, tagged, pushed or published)"
+else
+    ok "v$V released"
+fi
